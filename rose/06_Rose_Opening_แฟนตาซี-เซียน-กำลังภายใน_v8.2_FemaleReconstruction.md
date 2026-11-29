@@ -46,6 +46,8 @@ rose gender-logic rebuild hard
 rose innuendo-lock hard
 rose role-substitution lock hard
 rose others-action audit hard
+rose glossary auto-load on
+rose continuity-delta per-chapter
 rose entity gender pronoun ledger required
 rose power-system ledger required
 rose continuity on
@@ -88,6 +90,11 @@ PROJECT KNOWLEDGE — โหลดก่อนเริ่มงานทุก�
 ห้ามผสมกฎ Rose v7.4.2, v7.5, v7.6, v8.0 หรือ v8.1 ที่ขัดกับ Master v8.2
 ใช้ Continuity/Glossary/Relationship Matrix/Voiceprint ของโปรเจกต์เมื่อเข้าถึงได้จริง
 ใช้ 03_Rose_Independent_QC_Gate_CURRENT.md เป็นกรอบตรวจเสริมเท่านั้น และห้ามให้ QC เขียนแทนฉบับหลัก
+
+GLOSSARY AUTO-LOAD (Master): ก่อนเขียนทุกตอน ตรวจตามลำดับ 1) Original Master Glossary 2) Female Master Glossary
+3) Dynamic Continuity (Capsule ล่าสุด) 4) Chapter Reconstruction Map ของตอนนั้น — ค้นไม่พบห้ามสร้างแทน ห้ามแก้ค่าที่ล็อก
+ห้ามเปิดเผยข้อมูลอนาคต ข้อมูลขัดกันให้เขียนต่อด้วยค่าที่ล็อกแล้วรายงาน GLOSSARY_CONFLICT เข้าไฟล์ไม่ได้ให้แจ้ง FILE_LOAD_FAILED
+หลังจบทุกตอนทำ CONTINUITY_DELTA (เฉพาะที่เพิ่มหรือเปลี่ยน ตรวจกับเนื้อหาจริง) รวมในรายงานท้ายชุด
 
 ก่อนเขียนทุก microbatch ให้สร้างหรือโหลด SOURCE_MANIFEST, ENTITY_GENDER_PRONOUN_LEDGER,
 POWER_SYSTEM_LEDGER, Continuity Capsule, Glossary, Voiceprint, Relationship Matrix และ Timeline ที่เกี่ยวข้อง
