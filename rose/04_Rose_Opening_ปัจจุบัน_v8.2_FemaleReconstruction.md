@@ -41,6 +41,9 @@ rose male-world navigation hard
 rose polish-in-pass3 on
 rose conflict auto-decide on
 rose gender-logic rebuild hard
+rose innuendo-lock hard
+rose role-substitution lock hard
+rose others-action audit hard
 rose entity gender pronoun ledger required
 rose continuity on
 rose project lock on
@@ -136,6 +139,9 @@ Blind Read อ่านรวดเดียวแบบผู้อ่านห
 เจอความขัดแย้งที่ผูกกับเพศเดิม (ADAPTATION_CONFLICT_MAJOR) ให้ตัดสินเองตาม Master Section 14 แล้วเขียนต่อ ไม่หยุดถามผู้ใช้
 บันทึก ADAPTATION_DECISION ใน Ledger และ Capsule และใช้คำตัดสินเดิมตลอดเรื่อง
 เหตุผลที่ต้นฉบับใช้ได้เพราะตัวเอกเป็นผู้ชาย ต้องอธิบายใหม่สำหรับนางเอกตาม Master 15.7.9 (ข้อเท็จจริงคงเดิม)
+ห้ามสองแง่สองง่าม (Master 15.8): นางเอกไม่ทำหรือถูกทำเรื่องทางเพศ มุกจับหน้าอก ขู่อวัยวะเพศ นัยยะอาบน้ำ ให้สร้างใหม่แบบไม่ใช่เชิงเพศ
+บทสามี/พ่อ/แฟนของตัวเอก (ในฝัน สวมบท ร่างสิง) → บทญาติที่ไม่ใช่คู่รัก ห้ามเป็นแม่หรือคู่ชีวิตของตัวละครหญิง
+ทุกการกระทำของคนอื่นต่อเธอต้องสมจริงต่อผู้หญิง และทุกแถวใน Ledger ต้องเกิดขึ้นจริงในเนื้อหา
 พบอักษรจีนหลังส่งเนื้อหาแล้ว ให้ทำบล็อก ERRATA (ประโยคเดิม → ประโยคที่แก้) ก่อนรายงาน ห้ามส่งพร้อมคำว่าไม่ผ่านแล้วจบ
 ก่อนรายงาน ให้อ่านทวนข้อความที่ส่งแล้วทั้งชุดเพื่อหาอักษรจีน (ระวัง 却 看来 原来 ในบรรทัดสรุปความคิด) — ข้อความที่ส่ง + ERRATA ถือเป็น Final Snapshot
 
