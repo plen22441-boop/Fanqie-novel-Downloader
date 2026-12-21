@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import anthropic  # noqa: E402
 
-from qc_tool import analyze, fanqie, market, report, sample  # noqa: E402
+from qc_tool import analyze, enhance, fanqie, market, report, sample  # noqa: E402
 
 st.set_page_config(page_title="QC นิยายก่อนลงเว็บ", page_icon="📚", layout="wide")
 
@@ -54,16 +54,102 @@ if password and not st.session_state.get("authed"):
 
 # ---------------- แถบข้าง ----------------
 with st.sidebar:
+    tool = st.radio("เครื่องมือ", ["QC นิยาย", "ชุดคำสั่งเสริมแต่ง"],
+                    help="QC นิยาย = ประเมินว่าน่าลงไหม · ชุดคำสั่งเสริมแต่ง = ทำ glossary + ใบสั่งแก้ช่วงแผ่ว ให้ทีมแปล")
     st.header("ตั้งค่า")
     if not setting("ANTHROPIC_API_KEY"):
         st.text_input("Claude API key", type="password", key="api_key",
                       help="สร้างได้ที่ console.anthropic.com → API Keys (ถ้าตั้งไว้ใน Secrets ของเว็บแล้ว ไม่ต้องกรอก)")
-    sites = st.multiselect("เทียบกับเว็บ", list(market.SITES), default=list(market.SITES))
     effort = st.select_slider("ความละเอียดในการวิเคราะห์", ["low", "medium", "high"], value="medium",
                               format_func={"low": "เร็ว", "medium": "ปกติ", "high": "ละเอียด"}.get)
-    st.caption("ค่าใช้จ่ายโดยประมาณเรื่องละ 0.1–0.3 ดอลลาร์ (ขึ้นกับความยาวตัวอย่าง)")
-    if st.button("ดึงข้อมูลอันดับใหม่"):
-        load_market.clear()
+    if tool == "QC นิยาย":
+        sites = st.multiselect("เทียบกับเว็บ", list(market.SITES), default=list(market.SITES))
+        st.caption("ค่าใช้จ่ายโดยประมาณเรื่องละ 0.1–0.3 ดอลลาร์ (ขึ้นกับความยาวตัวอย่าง)")
+        if st.button("ดึงข้อมูลอันดับใหม่"):
+            load_market.clear()
+    else:
+        st.caption("ค่าใช้จ่ายโดยประมาณเรื่องละ 0.3–0.8 ดอลลาร์ (ดูสถิติอย่างเดียวไม่เสียเงิน)")
+
+
+def decode_upload(f) -> str | None:
+    raw = f.getvalue()
+    for enc in ("utf-8-sig", "gb18030", "utf-16"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    st.error(f"{f.name}: อ่านไฟล์ไม่ได้ (รองรับ UTF-8 / GBK)")
+    return None
+
+
+# ---------------- ชุดคำสั่งเสริมแต่ง ----------------
+if tool == "ชุดคำสั่งเสริมแต่ง":
+    st.title("ชุดคำสั่งเสริมแต่งเฉพาะเรื่อง")
+    st.write("อัปโหลดไฟล์ txt ทั้งเรื่อง ระบบจะอ่านทุกตอน หาช่วงที่แผ่วเทียบกับช่วงต้นเรื่อง "
+             "แล้วให้ Claude สกัดวิธีเล่าที่ทำให้ตอนแรก ๆ สนุก (DNA ของเรื่อง) มาเขียนเป็นใบสั่งแก้ช่วงที่แผ่ว "
+             "พร้อมอภิธานศัพท์ น้ำเสียงตัวละคร คลังฮุกท้ายตอน และคำเสี่ยง ได้ไฟล์ .md ไปแนบคู่กับชุดคำสั่ง QC บรรณาธิการ")
+    with st.expander("กฎที่ใส่ไว้ในทุกชุดคำสั่ง"):
+        st.markdown(enhance.FIXED_RULES)
+    efiles = st.file_uploader("ไฟล์ txt (เลือกได้หลายไฟล์)", type=["txt"], accept_multiple_files=True, key="efiles")
+    c1, c2, c3 = st.columns(3)
+    target = c1.selectbox("เว็บที่จะลง", ["My Novel", "Enjoy Book"])
+    paywall = c2.number_input("ตอนแรกที่ติดเหรียญ (0 = ยังไม่กำหนด)", min_value=0, value=0, step=1)
+    stats_only = c3.checkbox("ดูสถิติอย่างเดียว (ฟรี ไม่เรียก AI)")
+    if st.button("สร้างชุดคำสั่ง", type="primary"):
+        if not efiles:
+            st.warning("ยังไม่ได้เลือกไฟล์")
+            st.stop()
+        if not stats_only and not api_key():
+            st.error("ยังไม่มี Claude API key กรอกที่แถบด้านซ้ายก่อน")
+            st.stop()
+        out = []
+        for f in efiles:
+            text = decode_upload(f)
+            if text is None:
+                continue
+            try:
+                nv = sample.from_text(text, f.name)
+            except ValueError as e:
+                st.error(f"{f.name}: {e}")
+                continue
+            prof = enhance.build_profile(nv)
+            item = {"nv": nv, "prof": prof, "data": None, "usage": None}
+            if not stats_only:
+                with st.spinner(f"Claude กำลังอ่าน {nv.title} (ประมาณ 2–5 นาที) ..."):
+                    try:
+                        item["data"], item["usage"] = enhance.generate(
+                            nv, prof, target, paywall or None,
+                            client=anthropic.Anthropic(api_key=api_key()), effort=effort)
+                    except enhance.EnhanceError as e:
+                        st.error(f"{nv.title}: {e}")
+            out.append(item)
+        st.session_state["enhance"] = (out, target)
+
+    out, tgt = st.session_state.get("enhance") or ([], target)
+    for item in out:
+        nv, prof, data = item["nv"], item["prof"], item["data"]
+        st.divider()
+        st.subheader(nv.title)
+        st.caption(f"{prof.chapters} ตอน · ใช้ตอน 1–{prof.early_n} เป็นต้นแบบช่วงต้นเรื่อง · "
+                   f"โน้ตนักเขียน {len(prof.note_chapters)} ตอน")
+        st.markdown("**สถิติทุก 5% ของเรื่อง เทียบช่วงต้นเรื่อง** (ต่ำกว่า 1.0 = แผ่วกว่าช่วงต้น)")
+        st.dataframe([{"ตอน": f"{s['from']}–{s['to']}", "บทพูด": s["dq_vs_early"],
+                       "ปิดท้ายมีแรงดึง": s["punch_vs_early"], "คะแนนรวม": s["score"],
+                       "โน้ตนักเขียน": s["author_notes"], "คำซ้ำในชื่อตอน": ", ".join(s["title_repeats"])}
+                      for s in prof.segments], hide_index=True, use_container_width=True)
+        if prof.risks:
+            st.markdown("**คำเสี่ยงที่พบ:** " + " · ".join(
+                f"{w} ×{c} (ตอน {', '.join(map(str, ch))})" for w, c, ch in prof.risks[:12]))
+        if data:
+            md = enhance.to_markdown(nv, prof, data, tgt)
+            st.download_button("ดาวน์โหลดชุดคำสั่ง (.md)", md, file_name=f"ชุดคำสั่ง_{nv.title[:30]}.md",
+                               key=f"edl_{id(item)}", type="primary")
+            u = item["usage"]
+            st.caption(f"ใช้ {u['input_tokens']:,} + {u['output_tokens']:,} token "
+                       f"(~${analyze.estimate_cost_usd(u):.2f}) · โมเดล {u['model']}")
+            with st.expander("ดูชุดคำสั่งในหน้าเว็บ", expanded=True):
+                st.markdown(md)
+    st.stop()
 
 st.title("QC นิยายก่อนลงเว็บ")
 st.write("วางลิงก์ Fanqie หรืออัปโหลดไฟล์ txt แล้วระบบจะอ่านบทเปิดกับตอนที่สุ่มตลอดเรื่อง "
@@ -98,15 +184,8 @@ def get_novels() -> list[sample.Novel]:
                     s.update(label=f"ดึง {line} ไม่ได้: {e}", state="error")
     if run_file:
         for f in files or []:
-            raw = f.getvalue()
-            for enc in ("utf-8-sig", "gb18030", "utf-16"):
-                try:
-                    text = raw.decode(enc)
-                    break
-                except UnicodeDecodeError:
-                    continue
-            else:
-                st.error(f"{f.name}: อ่านไฟล์ไม่ได้ (รองรับ UTF-8 / GBK)")
+            text = decode_upload(f)
+            if text is None:
                 continue
             try:
                 novels.append(sample.from_text(text, f.name))
