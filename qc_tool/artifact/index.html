@@ -118,6 +118,7 @@ th{background:var(--panel);font-weight:600;white-space:nowrap}
       <label><input type="radio" name="tier" id="tier-d" value="default" checked> ปกติ</label>
       <label><input type="radio" name="tier" id="tier-c" value="complex"> ละเอียดสุด</label>
     </div>
+    <p class="hint" id="pwhint">ใส่ตอนที่ติดเหรียญ (เช่น 51) แล้วระบบจะวางแผนให้ตอน 41–50 ไต่ความเข้มข้นขึ้นเรื่อย ๆ และท้ายตอน 50 ค้างที่สุด เพื่อให้คนอ่านอยากจ่าย</p>
     <p class="hint">ละเอียดสุดใช้โมเดลที่เก่งที่สุดและกินโควตามากกว่า ใช้เวลานานกว่า</p>
     <button class="go" id="run" disabled>สร้างชุดคำสั่ง</button>
     <div class="row"><button id="stop" hidden>หยุด</button></div>
@@ -126,6 +127,7 @@ th{background:var(--panel);font-weight:600;white-space:nowrap}
       <li id="s2">Claude ทำอภิธานศัพท์ทั้งเรื่อง ตั้งแต่ตอนแรกจนจบ</li>
       <li id="s3">Claude สกัด DNA และคลังฮุกจากตอนแรก ๆ</li>
       <li id="s4">Claude เขียนใบสั่งแก้ช่วงแผ่วและคำเสี่ยง</li>
+      <li id="s5" hidden>Claude วางแผนไต่ระดับ 10 ตอนก่อนติดเหรียญ และท้ายตอนที่ค้างที่สุด</li>
     </ol>
     <p id="msg" role="status" aria-live="polite"></p>
   </section>
@@ -207,7 +209,7 @@ async function loadFile(f) {
     nv = Core.parse(raw, f.name);
     prof = Core.profile(nv);
   } catch (e) { nv = prof = null; step(1, ""); say(e.message, true); $("run").disabled = true; return; }
-  step(1, "ok"); step(2, ""); step(3, ""); step(4, ""); curJob = null; drawHist();
+  step(1, "ok"); step(2, ""); step(3, ""); step(4, ""); $("s5").hidden = true; step(5, ""); curJob = null; drawHist();
   $("book").textContent = nv.title;
   $("bookmeta").textContent = `${nv.author || "ไม่ทราบผู้เขียน"} · ${prof.chapters} ตอน · ช่วงต้นที่ใช้เป็นมาตรฐาน: ตอน 1–${prof.earlyN}`;
   drawChart(prof);
@@ -235,17 +237,26 @@ async function run(fresh) {
   ctl = new AbortController();
   $("run").disabled = true; $("stop").hidden = false; $("result").hidden = true;
   const target = $("target").value, paywall = parseInt($("paywall").value, 10) || null;
+  const rr = Core.rampRange(prof, paywall), tot = rr ? 4 : 3;
+  $("s5").hidden = tot !== 4; step(5, "");
   try {
-    step(2, "on"); say(`ส่วนที่ 1/3 · Claude กำลังทำอภิธานศัพท์จากคำที่สแกนได้ทั้ง ${prof.chapters} ตอน (อาจใช้ 1–3 นาที)…`);
-    const g = Core.normG(await ask(Core.promptG(nv, prof, target, paywall), "ส่วนที่ 1/3", fresh));
+    step(2, "on"); say(`ส่วนที่ 1/${tot} · Claude กำลังทำอภิธานศัพท์จากคำที่สแกนได้ทั้ง ${prof.chapters} ตอน (อาจใช้ 1–3 นาที)…`);
+    const g = Core.normG(await ask(Core.promptG(nv, prof, target, paywall), `ส่วนที่ 1/${tot}`, fresh));
     if (!g.glossary.length) throw { code: "invalid_json" };
-    step(2, "ok"); step(3, "on"); say("ส่วนที่ 2/3 · Claude กำลังอ่านตอนแรก ๆ เพื่อสกัด DNA และฮุก…");
-    const a = Core.normA(await ask(Core.promptA(nv, prof, target, paywall, g), "ส่วนที่ 2/3", fresh));
+    step(2, "ok"); step(3, "on"); say(`ส่วนที่ 2/${tot} · Claude กำลังอ่านตอนแรก ๆ เพื่อสกัด DNA และฮุก…`);
+    const a = Core.normA(await ask(Core.promptA(nv, prof, target, paywall, g), `ส่วนที่ 2/${tot}`, fresh));
     if (!a.dna.length || !a.hooks.length) throw { code: "invalid_json" };
-    step(3, "ok"); step(4, "on"); say("ส่วนที่ 3/3 · Claude กำลังอ่านตัวอย่างทุกช่วงและเขียนใบสั่งแก้…");
-    const b = Core.normB(await ask(Core.promptB(nv, prof, target, paywall, a), "ส่วนที่ 3/3", fresh));
+    step(3, "ok"); step(4, "on"); say(`ส่วนที่ 3/${tot} · Claude กำลังอ่านตัวอย่างทุกช่วงและเขียนใบสั่งแก้…`);
+    const b = Core.normB(await ask(Core.promptB(nv, prof, target, paywall, a), `ส่วนที่ 3/${tot}`, fresh));
     step(4, "ok");
-    data = Object.assign({}, a, g, b);
+    let c = {};
+    if (tot === 4) {
+      step(5, "on"); say(`ส่วนที่ 4/4 · Claude กำลังวางแผนไต่ระดับตอน ${rr.from}–${rr.last} ก่อนติดเหรียญ…`);
+      c = Core.normC(await ask(Core.promptC(nv, prof, target, paywall, a, b), "ส่วนที่ 4/4", fresh));
+      if (!c.ramp.rows.length) throw { code: "invalid_json" };
+      step(5, "ok");
+    }
+    data = Object.assign({}, a, g, b, c);
     md = Core.toMarkdown(nv, prof, data, target);
     curJob = null;
     render(data, target);
@@ -255,7 +266,7 @@ async function run(fresh) {
     $("result").hidden = false;
     $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   } catch (e) {
-    for (const n of [2, 3, 4]) if ($("s" + n).className === "on") step(n, "");
+    for (const n of [2, 3, 4, 5]) if ($("s" + n).className === "on") step(n, "");
     say(e?.code === "cancelled" ? "หยุดแล้ว" : errText(e), e?.code !== "cancelled");
   } finally {
     $("run").disabled = false; $("stop").hidden = true;
@@ -296,6 +307,16 @@ function render(d, target) {
   h.push("<h3>เก็บกวาดไฟล์</h3><ul>" + (d.cleanup.map(x => `<li>${esc(x)}</li>`).join("") || "<li>ไม่มี</li>") +
     (p.noteChapters.length ? `<li>ตอนที่มีโน้ตนักเขียน (${p.noteChapters.length} ตอน): ${esc(p.noteChapters.join(", "))}</li>` : "") + "</ul>");
   h.push("<h3>ตัด / รวมตอน</h3><ul>" + (d.cut_merge.map(c => `<li><b>${esc(c.range)}:</b> ${esc(c.action)} — ${esc(c.reason)}</li>`).join("") || "<li>ไม่มี</li>") + "</ul>");
+  if (d.ramp && d.ramp.rows.length) {
+    const rp = d.ramp;
+    h.push(`<h3>ไต่ระดับก่อนติดเหรียญ (ตอน ${esc(rp.rows[0].chapter)}–${esc(rp.rows[rp.rows.length - 1].chapter)})</h3><p>${esc(rp.summary)}</p>` +
+      table(["ตอน", "แรงดึงตอนนี้", "ต้องเพิ่ม", "ปิดท้าย", "ระดับ", "ห้าม"],
+        rp.rows.map(x => [x.chapter, x.now, x.add.map((t, i) => `${i + 1}. ${t}`).join("  "), `${x.end_hook}: ${x.end_hook_how}`, x.intensity, x.avoid + (x.note ? " · " + x.note : "")]), true));
+    h.push(`<div class="zone"><h4>ท้ายตอน ${esc(rp.gate.chapter)} (ตอนฟรีสุดท้าย) ให้ค้างที่สุด</h4><p>${esc(rp.gate.diagnosis)}</p><ol>` +
+      rp.gate.options.map(o => `<li><b>${esc(o.name)}</b> — ${esc(o.cliff_how)}<br><span class="small">ทำไมต้องจ่าย: ${esc(o.why_pay)} · ห้าม: ${esc(o.avoid)}</span></li>`).join("") +
+      `</ol>${rp.gate.pick ? `<p><b>แนะนำ:</b> ${esc(rp.gate.pick)}</p>` : ""}</div>`);
+    if (rp.paid_open.length) h.push("<h3>ตอนที่ติดเหรียญช่วงแรก</h3><ul>" + rp.paid_open.map(x => `<li><b>ตอน ${esc(x.chapter)}:</b> ให้รางวัล: ${esc(x.payoff)} · เปิดปมต่อ: ${esc(x.next_question)} · ห้าม: ${esc(x.avoid)}</li>`).join("") + "</ul>");
+  }
   h.push(`<h3>จุดติดเหรียญ</h3><p>${esc(d.paywall_advice)}</p><h3>ข้อจำกัด</h3><p>${esc(d.limitations)}</p>`);
   $("out").innerHTML = h.join("");
   $("dlmsg").textContent = "";
@@ -385,7 +406,7 @@ $("hlist").onclick = async e => {
     $("book").textContent = j.title;
     $("bookmeta").textContent = `${j.author || "ไม่ทราบผู้เขียน"} · ${prof.chapters} ตอน · งานที่บันทึกเมื่อ ${when(j.createdAt)}`;
     drawChart(prof);
-    for (const n of [1, 2, 3, 4]) step(n, "");
+    for (const n of [1, 2, 3, 4, 5]) step(n, "");
     $("run").disabled = true;
     say("เปิดงานที่บันทึกไว้แล้ว ถ้าจะสร้างใหม่ให้อัปโหลดไฟล์ txt อีกครั้ง");
     render(data, j.target);

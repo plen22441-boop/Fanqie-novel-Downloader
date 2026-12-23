@@ -353,6 +353,73 @@
     };
   }
 
+
+  // ---------- ส่วนที่ 4: ไต่ระดับก่อนติดเหรียญ ----------
+  const RAMP_N = 10;
+  const rampRange = (p, paywall) => {
+    if (!paywall || paywall < 2 || paywall > p.chapters) return null;
+    return { from: Math.max(1, paywall - RAMP_N), last: paywall - 1, gate: paywall, paidTo: Math.min(p.chapters, paywall + 3) };
+  };
+
+  function promptC(nv, p, target, paywall, a, b) {
+    const r = rampRange(p, paywall);
+    const ch = (i, head, tail) => {
+      const t = stripTail(nv.texts[i - 1]), st = p.stats[i - 1];
+      return `[ตอน ${i} | ${nv.titles[i - 1]} | ${t.length} ตัวอักษร | ปิดแบบ ${st.ending}]\nต้นตอน: ${t.slice(0, head).replace(/\n/g, " ")}\n…ท้ายตอน: ${t.slice(-tail).replace(/\n/g, " ")}`;
+    };
+    const L = [SYSTEM, "",
+      `งานส่วนที่ 4 จาก 4: วางแผน "ไต่ระดับก่อนติดเหรียญ" ให้คนอ่านค้างและยอมจ่ายตั้งแต่ตอน ${paywall} (ตอนฟรีสุดท้ายคือตอน ${r.last})`,
+      `- ramp: ทุกตอนตั้งแต่ ${r.from} ถึง ${r.last} ต้องมีหนึ่งรายการ ความเข้มข้นต้องไต่ขึ้นเป็นลำดับ (ตอนท้ายสุดสูงสุด) แต่แต่ละตอนต้องมีจังหวะต่างกัน ห้ามหน้าตาเดียวกันทุกตอน`,
+      "- แต่ละตอนระบุ: ตอนนี้แรงดึงเป็นอย่างไรจากเนื้อหาจริง, ต้องเพิ่มอะไร (ลำดับขั้นตอนแก้ที่ลงมือทำได้ทันทีโดยใช้วัตถุดิบในตอนนั้น), ท้ายตอนปิดแบบรหัสฮุกใด (ใช้เฉพาะรหัสในรายการ ห้ามรหัสเดียวกันติดกัน 2 ตอน)",
+      `- gate: ออกแบบท้ายตอน ${r.last} ให้ค้างที่สุดจากเหตุการณ์ที่มีในตอนนั้นจริง ให้ 3 ทางเลือก (ต่างกัน) พร้อมบอกว่าทำไมคนอ่านถึงอยากกดจ่ายเพื่ออ่านตอนต่อไป`,
+      `- paid_open: ตอน ${paywall} ถึง ${r.paidTo} (ถ้ามีในไฟล์) ต้องไม่ทำให้คนที่เพิ่งจ่ายเสียใจ ระบุจุดที่ต้องให้รางวัลความอยากรู้ก่อนแล้วค่อยเปิดปมใหม่`,
+      "- กฎเหล็ก: ห้ามเฉลยและห้ามบอกใบ้ว่าคำตอบคืออะไร, ห้ามดึงเนื้อหาตอนถัดไปมาใส่ตอนก่อนหน้า, ห้ามเฉลยด้วยประโยคแบบ \"ใครจะรู้ว่า…\", ห้ามสร้างปมที่ตอนต่อไปไม่ได้ตอบ (หลอกล่อให้จ่ายแล้วผิดหวัง)",
+      "- ปรับได้เฉพาะวิธีเล่า จังหวะ ลำดับภาพ และบทพูดภายในตอนนั้น ห้ามเพิ่มเหตุการณ์ใหม่ที่ไม่มีในข้อมูล ถ้าตอนไหนวัตถุดิบไม่พอให้บอกตรง ๆ ในช่อง note",
+      "",
+      "ตอบเป็น JSON object เดียว ไม่มีข้อความอื่น รูปแบบ:",
+      '{"ramp_summary":"ภาพรวมเส้นความเข้มข้นที่ควรเป็น 2-3 ประโยค","ramp":[{"chapter":41,"now":"","add":["ขั้นตอน 1","ขั้นตอน 2"],"end_hook":"H3","end_hook_how":"","intensity":"1-10","avoid":"","note":""}],' +
+      '"gate":{"chapter":' + r.last + ',"diagnosis":"","options":[{"name":"","cliff_how":"","why_pay":"","avoid":""}],"pick":"ทางเลือกที่แนะนำ"},' +
+      '"paid_open":[{"chapter":' + paywall + ',"payoff":"","next_question":"","avoid":""}]}',
+      "", "===== DNA และคลังฮุก (ใช้รหัสเหล่านี้) =====",
+      `เรื่องนี้ขายอะไร: ${a.story_core_th}`,
+      ...a.dna.map(x => `${x.code} ${x.name}: ${x.how_th}`),
+      ...a.hooks.map(h => `${h.code} ${h.name}: ${h.how_th} (ใช้เมื่อ ${h.use_when})`),
+      "", "===== ข้อมูล =====", ...headLines(nv, p, target, paywall),
+      "## ชื่อตอนก่อนติดเหรียญ (บริบทเรื่อง)"];
+    for (let i = Math.max(1, r.from - 20); i <= r.last; i++) L.push(`- ${i}. ${bare(nv.titles[i - 1])} (ปิดแบบ ${p.stats[i - 1].ending})`);
+    L.push("", `## ตอน ${r.from}–${r.last}: ต้นตอนและท้ายตอนจริง (ตอน ${r.last} ให้ท้ายตอนยาวขึ้น)`);
+    for (let i = r.from; i <= r.last; i++) L.push(ch(i, 260, i === r.last ? 900 : 420), "");
+    if (r.gate <= p.chapters) {
+      L.push(`## ตอน ${r.gate}–${r.paidTo}: ตอนที่ติดเหรียญ (อ่านเพื่อวางแผนเท่านั้น ห้ามย้ายเนื้อหามาใส่ตอนก่อนหน้า)`);
+      for (let i = r.gate; i <= r.paidTo; i++) L.push(ch(i, 300, 300), "");
+    }
+    return L.join("\n");
+  }
+
+  function normC(d) {
+    d = O(d); const g = O(d.gate);
+    return { ramp: {
+      summary: S(d.ramp_summary),
+      rows: A(d.ramp).map(x => ({ chapter: S(x.chapter), now: S(x.now), add: A(x.add).map(S), end_hook: S(x.end_hook),
+        end_hook_how: S(x.end_hook_how), intensity: S(x.intensity), avoid: S(x.avoid), note: S(x.note) })),
+      gate: { chapter: S(g.chapter), diagnosis: S(g.diagnosis), pick: S(g.pick),
+        options: A(g.options).map(o => ({ name: S(o.name), cliff_how: S(o.cliff_how), why_pay: S(o.why_pay), avoid: S(o.avoid) })) },
+      paid_open: A(d.paid_open).map(x => ({ chapter: S(x.chapter), payoff: S(x.payoff), next_question: S(x.next_question), avoid: S(x.avoid) })),
+    } };
+  }
+
+  function rampMd(rp) {
+    const L = ["", "## ไต่ระดับก่อนติดเหรียญ", "", rp.summary, ""];
+    L.push("| ตอน | แรงดึงตอนนี้ | ต้องเพิ่ม | ปิดท้าย | ระดับ | ห้าม |", "|---|---|---|---|---|---|");
+    for (const x of rp.rows) L.push(`| ${x.chapter} | ${x.now} | ${x.add.map((t, i) => `${i + 1}. ${t}`).join("<br>")} | ${x.end_hook}: ${x.end_hook_how} | ${x.intensity} | ${x.avoid}${x.note ? " · " + x.note : ""} |`);
+    L.push("", `### ท้ายตอน ${rp.gate.chapter} (ตอนฟรีสุดท้าย) ให้ค้างที่สุด`, rp.gate.diagnosis, "");
+    rp.gate.options.forEach((o, i) => L.push(`${i + 1}. **${o.name}** — ${o.cliff_how}  \n   ทำไมต้องจ่าย: ${o.why_pay}  \n   ห้าม: ${o.avoid}`));
+    if (rp.gate.pick) L.push("", `**แนะนำ:** ${rp.gate.pick}`);
+    if (rp.paid_open.length) { L.push("", "### ตอนที่ติดเหรียญช่วงแรก (ไม่ให้คนจ่ายแล้วเสียใจ)");
+      for (const x of rp.paid_open) L.push(`- **ตอน ${x.chapter}:** ให้รางวัล: ${x.payoff} · เปิดปมต่อ: ${x.next_question} · ห้าม: ${x.avoid}`); }
+    return L;
+  }
+
   // ---------- markdown ----------
   const FIXED_RULES = `## กฎเหล็ก (ใช้ทุกตอน ทับทุกคำสั่งอื่น)
 1. **ห้ามดึงหรือย้ายเนื้อหาข้ามตอน** ไม่ว่าทิศไหน ท้ายตอนแผ่วแค่ไหนก็ห้ามเอาเนื้อหาตอนถัดไปมาใส่ ให้แก้ด้วยวัตถุดิบในตอนนั้นเท่านั้น
@@ -402,11 +469,12 @@
       "", "## เก็บกวาดไฟล์", ...(d.cleanup.length ? d.cleanup.map(x => `- ${x}`) : ["- ไม่มี"]));
     if (p.noteChapters.length) L.push(`- ตอนที่มีโน้ตนักเขียน (${p.noteChapters.length} ตอน): ${p.noteChapters.join(", ")}`);
     L.push("", "## ตัด / รวมตอน", ...(d.cut_merge.length ? d.cut_merge.map(c => `- **${c.range}:** ${c.action} — ${c.reason}`) : ["- ไม่มี"]),
+      ...(d.ramp && d.ramp.rows.length ? rampMd(d.ramp) : []),
       "", "## จุดติดเหรียญ", d.paywall_advice, "", "## ข้อจำกัด", d.limitations, "");
     return L.join("\n");
   }
 
-  const api = { decode, parse, profile, endingType, stripTail, promptG, promptA, promptB, normG, normA, normB, toMarkdown, FIXED_RULES };
+  const api = { decode, parse, profile, endingType, stripTail, promptG, promptA, promptB, promptC, rampRange, normG, normA, normB, normC, toMarkdown, FIXED_RULES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;
 })(typeof self !== "undefined" ? self : this);
