@@ -1,7 +1,8 @@
 // ตรรกะหลักของหน้า "ชุดคำสั่งเสริมแต่งนิยาย" (พอร์ตจาก qc_tool/enhance.py และ sample.from_text)
 // ไม่มีการเรียกเครือข่ายในไฟล์นี้ ทดสอบด้วย node ได้: node qc_tool/artifact/test_core.js
 (function (root) {
-  const CH_RE = /\n(第\s*(?:\d+\s*章[^\n]{0,60}|[零一二三四五六七八九十百千两]+\s*章(?:[ \t\u3000][^\n]{0,60})?))[ \t]*\n/;
+  // หัวตอน: "第12章 ชื่อ", "第十二章 ชื่อ", ไฟล์ Zongheng "第一卷 第1章 ชื่อ" / "第1章：ชื่อ" และ "番外 ชื่อ"
+  const CH_RE = /\n((?:第[\d零一二三四五六七八九十百千两]+卷[ \t\u3000]*)?第\s*(?:\d+\s*章[^\n]{0,60}|[零一二三四五六七八九十百千两]+\s*章(?:[ \t\u3000][^\n]{0,60})?)|番外[^\n。，！？]{0,30})[ \t]*\n/;
   const NOTE_RE = /求(?:票|月票|推荐|打赏|书架|五星|好评|收藏)|加更|请假|作者有话|感谢.{0,10}(?:打赏|礼物)|催更|断更|宝子们/;
   const AUTHOR_TAIL_RE = /(?:\n|^)\s*[【\[（(][^\n]{0,300}[】\]）)]\s*$/;
   const RISK_WORDS = ["凌迟", "竹签", "活埋", "剥皮", "人皮", "分尸", "肢解", "五马分尸", "砍头", "斩首",
@@ -15,12 +16,16 @@
     "魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚" +
     "邵万钱严覃武戴莫孔向汤齐柳乔庄闻萧裴楚洛凌苗云";
   const NAME_RE = new RegExp("(?:欧阳|上官|司马|诸葛|慕容|[" + SURNAMES + "])[\\u4e00-\\u9fa5]{1,2}(?=[说道笑问喊叫：，。！？的看点想听走])", "g");
+  // สถานที่/องค์กร/ตำแหน่ง: คำนำหน้า 1–4 ตัว + คำลงท้าย
+  const PLACE_RE = /[\u4e00-\u9fa5]{1,4}(?:村|镇|县|市|城|府|宗|派|殿|阁|厂|局|集团|公司|医院|大学|学院|中学|小学|部队|军区|大院|胡同|岛|峰|谷|山庄|酒楼|食肆|铺子|学府|书院|商会|王朝|帝国)/g;
+  const TITLE_RE = /(?:[王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤齐柳乔庄闻萧裴楚洛凌苗云])(?:主任|团长|营长|连长|师长|首长|厂长|局长|县长|书记|队长|老师|师傅|医生|大夫|教授|总|董|少|爷|大人|公子|小姐|夫人|姑娘|婶|嫂|叔|伯|奶奶|爷爷|大娘|大爷|老太)/g;
+  const BAD_HEAD = /^[这那一个了的在是也就都还又把被给让和与跟对向从到说看想去来上下里外大小几些每某该此其有没不]/;
   const SEGMENTS = 20, EARLY_END = 30;
   const PUNCHY = new Set(["บทพูด", "คำถาม", "ค้าง", "อุทาน", "ประโยคสั้น"]);
 
   const r2 = x => Math.round(x * 100) / 100;
   const r1 = x => Math.round(x * 10) / 10;
-  const bare = t => t.replace(/^第\s*\S+?章\s*/, "");
+  const bare = t => t.replace(/^(?:第\S+?卷\s*)?第\s*\S+?章[：:\s]*/, "");
   const count = (t, w) => t.split(w).length - 1;
 
   // ---------- อ่านไฟล์ ----------
@@ -130,6 +135,27 @@
       .filter(([k, v]) => v >= 8 && !NOT_NAMES.has(k)).slice(0, 70)
       .map(([k, v]) => [k, v, nv.texts.findIndex(t => t.includes(k)) + 1]);
 
+    // ผู้สมัครอภิธานศัพท์ทั้งเรื่อง (ถึงตอนจบ): ชื่อคน + คำเรียก/ตำแหน่ง + สถานที่/องค์กร
+    const tally = (re, min, top, kind) => {
+      const c = new Map();
+      for (const t of nv.texts) for (const m of t.matchAll(re)) c.set(m[0], (c.get(m[0]) || 0) + 1);
+      return [...c].filter(([k, v]) => v >= min && !NOT_NAMES.has(k) && !(kind === "place" && BAD_HEAD.test(k)))
+        .sort((a, b) => b[1] - a[1]).slice(0, top).map(([k, v]) => ({ term: k, count: v, kind }));
+    };
+    const seen = new Set(), terms = [];
+    for (const x of [...tally(NAME_RE, 4, 170, "name"), ...tally(TITLE_RE, 6, 50, "title"), ...tally(PLACE_RE, 5, 60, "place")]) {
+      if (seen.has(x.term)) continue;
+      seen.add(x.term);
+      let first = -1, last = -1;
+      for (let i = 0; i < n; i++) if (nv.texts[i].includes(x.term)) { if (first < 0) first = i; last = i; }
+      if (first < 0) continue;
+      const t = nv.texts[first], at = t.indexOf(x.term);
+      x.first = first + 1; x.last = last + 1;
+      x.ctx = t.slice(Math.max(0, at - 28), at + x.term.length + 28).replace(/\s+/g, " ");
+      terms.push(x);
+    }
+    terms.sort((a, b) => a.first - b.first || b.count - a.count);
+
     const risks = [];
     for (const w of RISK_WORDS) {
       const per = nv.texts.map((t, i) => [i + 1, count(t, w)]).filter(p => p[1]);
@@ -139,7 +165,7 @@
       }
     }
     risks.sort((a, b) => b[1] - a[1]);
-    return { chapters: n, earlyN, stats: st, segments: segs, flat, names, risks,
+    return { chapters: n, earlyN, stats: st, segments: segs, flat, names, terms, risks,
              noteChapters: st.filter(s => s.note).map(s => s.idx + 1) };
   }
 
@@ -181,24 +207,47 @@
     return L;
   }
 
-  function promptA(nv, p, target, paywall) {
+  const GLOSS_KINDS = "ตัวละคร, คำเรียก/ตำแหน่ง, สถานที่/องค์กร, ศัพท์เฉพาะ, ของวิเศษ/พลัง";
+
+  function promptG(nv, p, target, paywall) {
     const L = [SYSTEM, "",
-      "งานส่วนที่ 1 จาก 2: อ่านข้อมูลช่วงต้นเรื่องด้านล่าง แล้วทำอภิธานศัพท์ น้ำเสียง DNA ความสนุก และคลังฮุกท้ายตอน",
+      "งานส่วนที่ 1 จาก 3: ทำอภิธานศัพท์ครอบคลุมทั้งเรื่องตั้งแต่ตอนแรกจนถึงตอนจบ (รวมตอนพิเศษ)",
+      "- ใช้รายการคำที่สคริปต์สแกนจากทุกตอนด้านล่าง (บางคำอาจไม่ใช่ชื่อหรือเป็นคำขาด/เกิน ให้คัดออกหรือรวมเอง เช่น 林见疏/见疏 เป็นคนเดียวกัน)",
+      "- ต้องมีตัวละครทุกตัวที่มีบทจริง แม้จะโผล่ครั้งแรกช่วงกลางหรือท้ายเรื่อง และตัวละครในตอนพิเศษ ห้ามหยุดแค่ช่วงต้น",
+      "- ใส่คำเรียก/ตำแหน่งที่ใช้บ่อย สถานที่และองค์กรสำคัญ ศัพท์เฉพาะของเรื่อง (อาหาร วิชา ของวิเศษ ยศ ฯลฯ) ที่ต้องแปลให้คงที่",
+      "- จำนวนรายการตามขนาดเรื่อง: ปกติ 60–150 รายการ เรื่องยาวหรือตัวละครเยอะได้ถึง 200",
+      `- kind ต้องเป็นคำใดคำหนึ่ง: ${GLOSS_KINDS}`,
+      "- first_chapter = เลขตอนที่เจอครั้งแรก (ใช้ค่าจากรายการ) ; note = เพศ อายุ/วัย ความสัมพันธ์กับตัวเอก ฐานะ และถ้าบทบาทเปลี่ยน ให้บอกสั้น ๆ ว่าเปลี่ยนช่วงไหน โดยห้ามเฉลยปมด้วยคำที่ทำให้ผู้แปลเผลอใส่ล่วงหน้า",
+      "- ชื่อไทยของคนในตระกูลเดียวกันต้องใช้แซ่ถอดเสียงแบบเดียวกัน; ชื่อเล่น/ชื่อย่อ ให้ใส่เป็นรายการแยกและบอกใน note ว่าเป็นใคร",
+      "",
+      "ตอบเป็น JSON object เดียว ไม่มีข้อความอื่น รูปแบบ:",
+      '{"glossary":[{"source":"唐念念","thai":"ถังเนี่ยนเนี่ยน","kind":"ตัวละคร","first_chapter":1,"note":"หญิง 20 ปี นางเอก ..."}],"glossary_notes":"ข้อสังเกตเรื่องการถอดเสียง/คำที่ต้องระวัง"}',
+      "", "===== ข้อมูล =====", ...headLines(nv, p, target, paywall),
+      "## คำที่สแกนจากทุกตอน เรียงตามตอนที่เจอครั้งแรก (คำ ×จำนวนครั้ง ตอนแรก→ตอนสุดท้ายที่เจอ | บริบทตอนแรกที่เจอ)"];
+    for (const x of p.terms) L.push(`${x.term} ×${x.count} ${x.first}→${x.last} | ${x.ctx}`);
+    const max = 1000, step = Math.max(1, Math.ceil(p.chapters / max));
+    L.push("", `## ชื่อตอน${step > 1 ? ` (ทุก ${step} ตอน)` : "ทุกตอน"}`);
+    for (let i = 0; i < p.chapters; i += step) L.push(`${i + 1}. ${bare(nv.titles[i])}`);
+    return L.join("\n");
+  }
+
+  function promptA(nv, p, target, paywall, g) {
+    const names = g && g.glossary.length
+      ? ["## ชื่อไทยที่กำหนดแล้วในอภิธานศัพท์ (ต้องใช้ตามนี้ทุกที่)", g.glossary.slice(0, 120).map(x => `${x.source}=${x.thai}`).join(", "), ""] : [];
+    const L = [SYSTEM, "",
+      "งานส่วนที่ 2 จาก 3: อ่านข้อมูลช่วงต้นเรื่องด้านล่าง แล้วทำน้ำเสียง DNA ความสนุก และคลังฮุกท้ายตอน (อภิธานศัพท์ทำแล้ว ไม่ต้องทำซ้ำ)",
       "- ทุกเทคนิคใน dna และ hooks ต้องอ้างเลขตอนช่วงต้นที่เป็นตัวอย่างจริงจากข้อมูล และเล่าตัวอย่างเป็นภาษาไทยสั้น ๆ",
       "- hooks อย่างน้อย 6 แบบที่ต่างกันจริง มาจากวิธีที่นักเขียนเรื่องนี้ใช้ในตอนแรก ๆ; dna 5–8 ข้อ",
-      "- glossary 20–50 รายการ: ตัวละครหลักและรอง คำเรียก สถานที่ ศัพท์เฉพาะ (รายชื่อจากสคริปต์บางคำอาจไม่ใช่ชื่อคน ให้คัดเอง)",
-      "- kind ต้องเป็นคำใดคำหนึ่ง: ตัวละคร, คำเรียก/ตำแหน่ง, สถานที่/องค์กร, ศัพท์เฉพาะ, ของวิเศษ/พลัง",
       "- voices 4–10 ตัวละครหลัก; running_gags 0–6; thai_title_ideas 3–5 ชื่อ",
       "",
       "ตอบเป็น JSON object เดียว ไม่มีข้อความอื่น รูปแบบ:",
       '{"thai_title_ideas":["..."],"story_core_th":"เรื่องนี้ขายอะไร ผู้อ่านมาอ่านเพราะอะไร 2-3 ประโยค",' +
-      '"glossary":[{"source":"唐念念","thai":"ถังเนี่ยนเนี่ยน","kind":"ตัวละคร","note":"เพศ อายุ ความสัมพันธ์ ฐานะ"}],' +
       '"voices":[{"character":"","self_pronoun":"","address_others":"","tone":"","sample_th":""}],' +
       '"narration":{"pov":"","register":"","humor_style":"","rhythm":""},' +
       '"dna":[{"code":"D1","name":"","how_th":"","examples":[{"chapter":1,"what_th":""}]}],' +
       '"hooks":[{"code":"H1","name":"","how_th":"","example":{"chapter":2,"what_th":""},"use_when":""}],' +
       '"running_gags":[{"gag":"","first_chapter":3,"reuse_th":""}]}',
-      "", "===== ข้อมูล =====", ...headLines(nv, p, target, paywall),
+      "", "===== ข้อมูล =====", ...headLines(nv, p, target, paywall), ...names,
       "## ชื่อที่ปรากฏบ่อย (ชื่อ ×จำนวนครั้ง @ตอนแรกที่เจอ)",
       p.names.map(([a, b, c]) => `${a}×${b}@${c}`).join(", ") || "-", "",
       "## ชื่อตอน (สุ่มทุกช่วง)", ...sampledTitles(nv, p, 80), "",
@@ -215,7 +264,7 @@
 
   function promptB(nv, p, target, paywall, a) {
     const L = [SYSTEM, "",
-      "งานส่วนที่ 2 จาก 2: ทำแผนที่ช่วงแผ่วและใบสั่งแก้ คำเสี่ยง การเก็บกวาด การตัด/รวมตอน และจุดติดเหรียญ",
+      "งานส่วนที่ 3 จาก 3: ทำแผนที่ช่วงแผ่วและใบสั่งแก้ คำเสี่ยง การเก็บกวาด การตัด/รวมตอน และจุดติดเหรียญ",
       "- ช่วงแผ่ว: ใช้สถิติเป็นสัญญาณเบื้องต้น แต่ตัดสินจากตัวอย่างเนื้อหาและชื่อตอนด้วย ช่วงต้นเรื่องที่สนุกไม่ต้องใส่; zones 3–8 ช่วง",
       "- ใบสั่งแก้ของแต่ละช่วงต้องต่างกันตามปัญหาของช่วงนั้น และระบุรหัส DNA/ฮุกที่ใช้ (ห้ามทุกช่วงใช้ชุดเดียวกัน) ใช้ได้เฉพาะรหัสในรายการด้านล่าง",
       "- คำเสี่ยง: เสนอทางแก้ที่ยังรักษาเนื้อเรื่อง เช่น ลดรายละเอียด ตัดภาพ หรือใช้คำกลาง",
@@ -261,6 +310,17 @@
   const A = v => (Array.isArray(v) ? v : []);
   const O = v => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
   const ex = e => ({ chapter: S(O(e).chapter), what_th: S(O(e).what_th) });
+
+  function normG(d) {
+    d = O(d);
+    const num = v => { const m = S(v).match(/\d+/); return m ? +m[0] : 0; };
+    const seen = new Set();
+    const glossary = A(d.glossary).map(g => ({ source: S(O(g).source).trim(), thai: S(O(g).thai).trim(), kind: S(O(g).kind),
+      first_chapter: num(O(g).first_chapter), note: S(O(g).note) }))
+      .filter(g => g.source && g.thai && !seen.has(g.source) && seen.add(g.source))
+      .sort((a, b) => (a.first_chapter || 1e9) - (b.first_chapter || 1e9));
+    return { glossary, glossary_notes: S(d.glossary_notes) };
+  }
 
   function normA(d) {
     d = O(d);
@@ -309,8 +369,10 @@
       `ชื่อไทยที่เสนอ: ${d.thai_title_ideas.join(" · ")}`, "",
       `**เรื่องนี้ขายอะไร:** ${d.story_core_th}`, "",
       '> วิธีใช้: แนบไฟล์นี้เป็น "อภิธานศัพท์ + ภาคผนวกเฉพาะเรื่อง" คู่กับชุดคำสั่ง QC บรรณาธิการทุกครั้ง แล้วบอกช่วงตอนที่กำลังทำ เพื่อให้ใช้ใบสั่งแก้ของช่วงนั้น',
-      "", FIXED_RULES, "", "## อภิธานศัพท์", "", "| ต้นฉบับ | ภาษาไทย | ประเภท | หมายเหตุ |", "|---|---|---|---|",
-      ...d.glossary.map(g => row([g.source, g.thai, g.kind, g.note])),
+      "", FIXED_RULES, "", `## อภิธานศัพท์ทั้งเรื่อง (ตอน 1–${p.chapters}, ${d.glossary.length} รายการ เรียงตามตอนที่เจอครั้งแรก)`, "",
+      "| ต้นฉบับ | ภาษาไทย | ประเภท | เจอครั้งแรก | หมายเหตุ |", "|---|---|---|---|---|",
+      ...d.glossary.map(g => row([g.source, g.thai, g.kind, g.first_chapter ? `ตอน ${g.first_chapter}` : "-", g.note])),
+      ...(d.glossary_notes ? ["", `**ข้อควรระวังเรื่องชื่อ:** ${d.glossary_notes}`] : []),
       "", "## น้ำเสียงตัวละคร", "", "| ตัวละคร | เรียกตัวเอง | เรียกคนอื่น | น้ำเสียง | ตัวอย่าง |", "|---|---|---|---|---|",
       ...d.voices.map(v => row([v.character, v.self_pronoun, v.address_others, v.tone, v.sample_th])),
       "", "## น้ำเสียงผู้เล่า", `- มุมมอง: ${d.narration.pov}`, `- ระดับภาษา: ${d.narration.register}`,
@@ -340,7 +402,7 @@
     return L.join("\n");
   }
 
-  const api = { decode, parse, profile, endingType, stripTail, promptA, promptB, normA, normB, toMarkdown, FIXED_RULES };
+  const api = { decode, parse, profile, endingType, stripTail, promptG, promptA, promptB, normG, normA, normB, toMarkdown, FIXED_RULES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;
 })(typeof self !== "undefined" ? self : this);
