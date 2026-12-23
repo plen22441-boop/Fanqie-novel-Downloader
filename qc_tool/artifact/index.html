@@ -60,6 +60,15 @@ button:disabled{opacity:.45;cursor:default}
 #steps li.on{color:var(--ink);font-weight:600}#steps li.on::before{border-color:var(--tom);background:var(--tom)}
 #steps li.ok{color:var(--ink)}#steps li.ok::before{border-color:var(--leaf);background:var(--leaf)}
 #msg{margin:14px 0 0;min-height:1.6em}
+#hist{border-bottom:1px solid var(--line);padding-bottom:18px}
+#hist[hidden]{display:none}
+#hlist{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:8px}
+#hlist li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+#hlist li.cur{border-color:var(--tom)}
+#hlist .t{flex:1 1 260px;min-width:0}
+#hlist .t b{display:block;overflow-wrap:anywhere}
+#hlist button{padding:6px 14px}
+#hlist button.del.arm{background:var(--tom);color:#fff;border-color:var(--tom)}
 #msg.err{color:var(--tom);font-weight:600}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 #result{border-top:1px solid var(--line)}
@@ -88,10 +97,17 @@ th{background:var(--panel);font-weight:600;white-space:nowrap}
 </div></header>
 
 <main class="band"><div class="wrap">
+  <section id="hist" aria-labelledby="h-hist" hidden style="grid-column:1/-1">
+    <h2 id="h-hist">งานที่เคยทำ</h2>
+    <p class="small" id="hnote">ทุกครั้งที่สร้างชุดคำสั่งเสร็จ ระบบจะบันทึกไว้ที่นี่ให้อัตโนมัติ เปิดดูหรือดาวน์โหลดซ้ำได้โดยไม่ต้องใช้โควตา Claude อีก งานในรายการนี้เห็นได้เฉพาะบัญชีของคุณ</p>
+    <ul id="hlist"></ul>
+    <p class="small" id="hmsg" role="status" aria-live="polite"></p>
+  </section>
+
   <section aria-labelledby="h-set">
     <h2 id="h-set">ตั้งค่า</h2>
     <label for="file" style="margin-top:0">ไฟล์นิยาย (.txt)</label>
-    <div id="drop" tabindex="0" role="button" aria-controls="file"><div><b>เลือกไฟล์</b> หรือลากมาวาง<br><span class="small">รองรับไฟล์จาก Fanqie ที่มีหัวตอน 第1章</span></div></div>
+    <div id="drop" tabindex="0" role="button" aria-controls="file"><div><b>เลือกไฟล์</b> หรือลากมาวาง<br><span class="small">รองรับไฟล์จาก Fanqie และ Zongheng ที่มีหัวตอน 第1章</span></div></div>
     <input type="file" id="file" accept=".txt,text/plain">
     <label for="target">เว็บที่จะลง</label>
     <select id="target"><option>My Novel</option><option>Enjoy Book</option><option>ยังไม่ตัดสินใจ</option></select>
@@ -133,6 +149,7 @@ th{background:var(--panel);font-weight:600;white-space:nowrap}
     <button id="again">สร้างใหม่</button>
   </div>
   <p class="small" id="dlmsg"></p>
+  <p class="small" id="savemsg" role="status" aria-live="polite"></p>
   <div id="out"></div>
 </div></section>
 
@@ -147,6 +164,7 @@ const DEMO = { chapters: 516, earlyN: 30, flat: [{ from: 207 }, { from: 310 }], 
   segments: [[1,25,.93],[26,51,1.3],[52,77,1.02],[78,103,1.09],[104,129,.97],[130,154,1.15],[155,180,1.23],[181,206,1.17],[207,232,.93],[233,258,1.01],[259,283,1.06],[284,309,1],[310,335,.83],[336,361,1.08],[362,387,1.07],[388,412,.97],[413,438,1.1],[439,464,1.01],[465,490,1.22],[491,516,1.14]].map(([from, to, score]) => ({ from, to, score })) };
 
 let nv = null, prof = null, data = null, md = "", ctl = null, sample = null, downloads = null;
+let db = null, uid = null, jobs = null, curJob = null, armed = null;
 
 function drawChart(p) {
   const max = 1.5, flat = new Set(p.flat.map(s => s.from));
@@ -189,7 +207,7 @@ async function loadFile(f) {
     nv = Core.parse(raw, f.name);
     prof = Core.profile(nv);
   } catch (e) { nv = prof = null; step(1, ""); say(e.message, true); $("run").disabled = true; return; }
-  step(1, "ok"); step(2, ""); step(3, ""); step(4, "");
+  step(1, "ok"); step(2, ""); step(3, ""); step(4, ""); curJob = null; drawHist();
   $("book").textContent = nv.title;
   $("bookmeta").textContent = `${nv.author || "ไม่ทราบผู้เขียน"} · ${prof.chapters} ตอน · ช่วงต้นที่ใช้เป็นมาตรฐาน: ตอน 1–${prof.earlyN}`;
   drawChart(prof);
@@ -229,7 +247,10 @@ async function run(fresh) {
     step(4, "ok");
     data = Object.assign({}, a, g, b);
     md = Core.toMarkdown(nv, prof, data, target);
+    curJob = null;
     render(data, target);
+    $("again").hidden = false;
+    saveJob(target, paywall);
     say("เสร็จแล้ว เลื่อนลงไปดูผล หรือกดดาวน์โหลด");
     $("result").hidden = false;
     $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -291,6 +312,108 @@ $("copy").onclick = async () => {
 };
 addEventListener("claude:export", e => { if (md) e.detail.setRows("#out", md.split("\n").filter(Boolean).map(l => ({ "ชุดคำสั่ง": l }))); });
 
+// ---------- บันทึกงานที่เคยทำ (เก็บใน data/users/<id>/ เห็นเฉพาะเจ้าของบัญชี) ----------
+// เอกสารหลัก data/users/<id>/<job> = ข้อมูลสำหรับรายการ (เล็ก)
+// เนื้อหา data/users/<id>/<job>/parts/core และ /parts/gloss (แยกเพราะเอกสารหนึ่งจุได้ไม่เกิน 256 KB)
+const viewOf = p => ({ chapters: p.chapters, earlyN: p.earlyN, noteChapters: p.noteChapters,
+  flat: p.flat.map(s => ({ from: s.from })), risks: p.risks.slice(0, 5).map(r => [r[0], r[1]]),
+  segments: p.segments.map(s => ({ from: s.from, to: s.to, score: s.score, dqVs: s.dqVs, punchVs: s.punchVs, notes: s.notes, repeats: s.repeats })) });
+const plain = o => JSON.parse(JSON.stringify(o));
+const size = o => new Blob([JSON.stringify(o)]).size;
+
+async function saveJob(target, paywall) {
+  if (!db || !uid) { $("savemsg").textContent = "งานนี้ยังไม่ได้บันทึก (มุมมองนี้ใช้ที่เก็บข้อมูลไม่ได้) ดาวน์โหลดเก็บไว้ก่อน"; return; }
+  const { glossary, glossary_notes, ...rest } = data;
+  const core = plain({ data: rest, view: viewOf(prof) }), gloss = plain({ glossary, glossary_notes });
+  if (size(core) > 250000 || size(gloss) > 250000) { $("savemsg").textContent = "งานนี้ใหญ่เกินที่จะบันทึกได้ ดาวน์โหลดเก็บไว้แทน"; return; }
+  const ref = db.collection("data/users/" + uid).doc();
+  $("savemsg").textContent = "กำลังบันทึกลงงานที่เคยทำ…";
+  try {
+    await ref.collection("parts").doc("core").set(core);
+    await ref.collection("parts").doc("gloss").set(gloss);
+    await ref.set({ title: nv.title, author: nv.author || "", chapters: prof.chapters, target, paywall: paywall || null,
+      tier: document.querySelector("input[name=tier]:checked").value, glossaryCount: glossary.length,
+      zoneCount: data.zones.length, createdAt: Date.now() });
+    curJob = ref.id;
+    $("savemsg").textContent = "บันทึกลงงานที่เคยทำแล้ว";
+  } catch (e) {
+    $("savemsg").textContent = e?.code === "quota_exceeded" ? "ที่เก็บงานเต็ม ลบงานเก่าในรายการแล้วกดสร้างใหม่" : "บันทึกไม่สำเร็จ ดาวน์โหลดเก็บไว้แทน";
+    ref.collection("parts").doc("core").delete().catch(() => {});
+    ref.collection("parts").doc("gloss").delete().catch(() => {});
+  }
+}
+
+const when = ms => new Date(ms).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
+function drawHist() {
+  const list = $("hlist");
+  if (!jobs) return;
+  $("hist").hidden = false;
+  if (!jobs.length) { list.innerHTML = '<li class="small">ยังไม่มีงานที่บันทึกไว้</li>'; return; }
+  list.innerHTML = jobs.map(j => `<li data-id="${esc(j.id)}" class="${j.id === curJob ? "cur" : ""}"><span class="t"><b>${esc(j.title)}</b>
+    <span class="small">${esc(when(j.createdAt))} · ${esc(j.chapters)} ตอน · ${esc(j.target)} · อภิธานศัพท์ ${esc(j.glossaryCount)} รายการ</span></span>
+    <button class="open">เปิด</button><button class="del${armed === j.id ? " arm" : ""}">${armed === j.id ? "ยืนยันลบ" : "ลบ"}</button></li>`).join("");
+}
+
+$("hlist").onclick = async e => {
+  const b = e.target.closest("button"), li = e.target.closest("li[data-id]");
+  if (!b || !li) return;
+  const id = li.dataset.id, j = jobs.find(x => x.id === id);
+  if (!j) return;
+  const ref = db.collection("data/users/" + uid).doc(id);
+  if (b.classList.contains("del")) {
+    if (armed !== id) { armed = id; drawHist(); return; }
+    armed = null; $("hmsg").textContent = "กำลังลบ…";
+    try {
+      await ref.delete();
+      await ref.collection("parts").doc("core").delete();
+      await ref.collection("parts").doc("gloss").delete();
+      $("hmsg").textContent = `ลบ "${j.title}" แล้ว`;
+    } catch (err) { $("hmsg").textContent = "ลบไม่สำเร็จ ลองใหม่อีกครั้ง"; drawHist(); }
+    return;
+  }
+  armed = null;
+  $("hmsg").textContent = "กำลังเปิดงาน…";
+  try {
+    const [c, g] = await Promise.all([ref.collection("parts").doc("core").get(), ref.collection("parts").doc("gloss").get()]);
+    if (!c.exists || !g.exists) { $("hmsg").textContent = "เปิดงานนี้ไม่ได้ ข้อมูลไม่ครบ"; return; }
+    const cd = c.data(), gd = g.data();
+    nv = { title: j.title, author: j.author, titles: null, texts: null };
+    prof = plain(cd.view);
+    data = Object.assign(plain(cd.data), plain(gd));
+    md = Core.toMarkdown(nv, prof, data, j.target);
+    curJob = id;
+    $("book").textContent = j.title;
+    $("bookmeta").textContent = `${j.author || "ไม่ทราบผู้เขียน"} · ${prof.chapters} ตอน · งานที่บันทึกเมื่อ ${when(j.createdAt)}`;
+    drawChart(prof);
+    for (const n of [1, 2, 3, 4]) step(n, "");
+    $("run").disabled = true;
+    say("เปิดงานที่บันทึกไว้แล้ว ถ้าจะสร้างใหม่ให้อัปโหลดไฟล์ txt อีกครั้ง");
+    render(data, j.target);
+    $("again").hidden = true;
+    $("savemsg").textContent = "";
+    $("result").hidden = false;
+    $("hmsg").textContent = "";
+    drawHist();
+    $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  } catch (err) { $("hmsg").textContent = "เปิดงานไม่สำเร็จ ลองใหม่อีกครั้ง"; }
+};
+
+async function startHistory() {
+  db = await claude.use("db");
+  const user = await claude.use("user");
+  uid = user ? await user.id() : null;
+  if (!db || !uid) return;
+  $("hist").hidden = false;
+  $("hlist").innerHTML = '<li class="small">กำลังโหลดงานที่เคยทำ…</li>';
+  let timer = setTimeout(() => { $("hmsg").textContent = "ยังโหลดรายการงานไม่ได้ จะแสดงเองเมื่อเชื่อมต่อได้"; }, 10000);
+  db.collection("data/users/" + uid).orderBy("createdAt", "desc").limit(200).onSnapshot(snap => {
+    jobs = snap.docs.map(d => Object.assign({ id: d.id }, d.data())).filter(j => j.title);
+    if (!snap.metadata.fromCache) { clearTimeout(timer); if ($("hmsg").textContent.startsWith("ยังโหลด")) $("hmsg").textContent = ""; }
+    if (curJob && !jobs.some(j => j.id === curJob) && !snap.metadata.hasPendingWrites) curJob = null;
+    drawHist();
+  }, () => { clearTimeout(timer); $("hmsg").textContent = "โหลดรายการงานที่เคยทำไม่ได้ในมุมมองนี้"; });
+}
+
 (async () => {
   if (!self.claude?.use) { say("เปิดหน้านี้ใน claude.ai เพื่อใช้ Claude วิเคราะห์ (ตอนนี้ดูสถิติได้อย่างเดียว)"); return; }
   sample = await claude.use("sample");
@@ -299,6 +422,7 @@ addEventListener("claude:export", e => { if (md) e.detail.setRows("#out", md.spl
   downloads = await claude.use("downloads");
   $("dl").hidden = !downloads;
 })();
+if (self.claude?.use) startHistory();
 }
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#target,#paywall,#tier-d,#tier-c').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>

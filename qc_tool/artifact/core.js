@@ -54,9 +54,13 @@
     }
     if (!titles.length) throw new Error("ไม่พบหัวตอนแบบ “第1章” ในไฟล์ แบ่งตอนไม่ได้");
     const m = head.match(/【简介】\s*([\s\S]*?)(?:\n[—\-=]{8,}|$)/);
+    // ไฟล์ Zongheng ไม่มี "书名：" แต่บรรทัดแรกคือชื่อเรื่อง และใช้ "Author: ..."
+    const first = (head.split("\n").map(x => x.trim()).find(Boolean) || "");
+    const firstOk = first.length <= 60 && !/[：:]/.test(first) ? first : "";
+    const enAuthor = (head.match(/Author:\s*(.*)/i) || [])[1] || "";
     return {
-      title: meta(head, "书名") || (filename || "").replace(/\.txt$/i, "") || "ไม่ทราบชื่อ",
-      author: meta(head, "作者"),
+      title: meta(head, "书名") || firstOk || (filename || "").replace(/\.txt$/i, "") || "ไม่ทราบชื่อ",
+      author: meta(head, "作者") || enAuthor.trim(),
       abstract: m ? m[1].trim() : "",
       titles, texts,
     };
