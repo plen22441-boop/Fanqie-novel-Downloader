@@ -1,7 +1,7 @@
 # คลังคำสั่ง Prompt (Sites Worker ESM)
 
-หน้าเว็บ static ไฟล์เดียว: ค้นหา กรองตามหมวด และกดคัดลอกคำสั่ง (มีตัวเลือกแนบ "กติกากลาง")
-แก้เนื้อหาที่ `worker/index.js` (ตัวแปร `RULES`, `CATS`, `CMDS`) ไม่ต้องติดตั้ง dependency
+หน้าเว็บ static ไฟล์เดียว: พิมพ์งาน → เลือกคำสั่ง → คัดลอก prompt ที่ประกอบเสร็จ (กติกา + วิธีทำ + รูปแบบคำตอบเป็นหัวข้อ + ตัวปรับ)
+แก้เนื้อหาที่ `worker/index.js` (ตัวแปร `RULES`, `CATS`, `CMDS`; แต่ละคำสั่งมี when/how/outputs/hint) ไม่ต้องติดตั้ง dependency
 
 ```bash
 cd prompt-commands
