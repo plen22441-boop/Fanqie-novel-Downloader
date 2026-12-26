@@ -235,8 +235,17 @@
     return L.join("\n");
   }
 
+  const dnaLines = (a, gags) => a.placeholder
+    ? ["«วางผลลัพธ์ JSON ของขั้นที่ 2 ตรงนี้ (ส่วน story_core_th, dna, hooks" + (gags ? ", running_gags" : "") + ")»"]
+    : [`เรื่องนี้ขายอะไร: ${a.story_core_th}`,
+      ...a.dna.map(x => `${x.code} ${x.name}: ${x.how_th}`),
+      ...a.hooks.map(h => `${h.code} ${h.name}: ${h.how_th} (ใช้เมื่อ ${h.use_when})`),
+      ...(gags ? a.running_gags.map(g => `มุกประจำ: ${g.gag}`) : [])];
+
   function promptA(nv, p, target, paywall, g) {
-    const names = g && g.glossary.length
+    const names = g && g.placeholder
+      ? ["## ชื่อไทยที่กำหนดแล้วในอภิธานศัพท์ (ต้องใช้ตามนี้ทุกที่)", "«วางรายการ จีน=ไทย จากผลลัพธ์ขั้นที่ 1 ตรงนี้ (ไม่มีก็ลบหัวข้อนี้ได้)»", ""]
+      : g && g.glossary.length
       ? ["## ชื่อไทยที่กำหนดแล้วในอภิธานศัพท์ (ต้องใช้ตามนี้ทุกที่)", g.glossary.slice(0, 120).map(x => `${x.source}=${x.thai}`).join(", "), ""] : [];
     const L = [SYSTEM, "",
       "งานส่วนที่ 2 จาก 3: อ่านข้อมูลช่วงต้นเรื่องด้านล่าง แล้วทำน้ำเสียง DNA ความสนุก และคลังฮุกท้ายตอน (อภิธานศัพท์ทำแล้ว ไม่ต้องทำซ้ำ)",
@@ -279,10 +288,7 @@
       '"risk_edits":[{"item":"","chapters":"","action":"","replacement_th":""}],"cleanup":[""],' +
       '"cut_merge":[{"range":"","action":"","reason":""}],"paywall_advice":"","limitations":""}',
       "", "===== DNA และคลังฮุกที่สกัดจากตอนแรก ๆ แล้ว (ใช้รหัสเหล่านี้) =====",
-      `เรื่องนี้ขายอะไร: ${a.story_core_th}`,
-      ...a.dna.map(x => `${x.code} ${x.name}: ${x.how_th}`),
-      ...a.hooks.map(h => `${h.code} ${h.name}: ${h.how_th} (ใช้เมื่อ ${h.use_when})`),
-      ...a.running_gags.map(g => `มุกประจำ: ${g.gag}`),
+      ...dnaLines(a, true),
       "", "===== ข้อมูล =====", ...headLines(nv, p, target, paywall),
       `## สถิติทุก 5% ของเรื่อง เทียบกับช่วงต้นเรื่อง (ตอน 1–${p.earlyN})`,
       "(dq = บทพูดต่อ 1,000 ตัวอักษร, punchy = สัดส่วนตอนที่ปิดท้ายด้วยบทพูด/คำถาม/อุทาน/ประโยคสั้น, score < 1 = ต่ำกว่าช่วงต้นเรื่อง)"];
@@ -381,9 +387,7 @@
       '"gate":{"chapter":' + r.last + ',"diagnosis":"","options":[{"name":"","cliff_how":"","why_pay":"","avoid":""}],"pick":"ทางเลือกที่แนะนำ"},' +
       '"paid_open":[{"chapter":' + paywall + ',"payoff":"","next_question":"","avoid":""}]}',
       "", "===== DNA และคลังฮุก (ใช้รหัสเหล่านี้) =====",
-      `เรื่องนี้ขายอะไร: ${a.story_core_th}`,
-      ...a.dna.map(x => `${x.code} ${x.name}: ${x.how_th}`),
-      ...a.hooks.map(h => `${h.code} ${h.name}: ${h.how_th} (ใช้เมื่อ ${h.use_when})`),
+      ...dnaLines(a, false),
       "", "===== ข้อมูล =====", ...headLines(nv, p, target, paywall),
       "## ชื่อตอนก่อนติดเหรียญ (บริบทเรื่อง)"];
     for (let i = Math.max(1, r.from - 20); i <= r.last; i++) L.push(`- ${i}. ${bare(nv.titles[i - 1])} (ปิดแบบ ${p.stats[i - 1].ending})`);
@@ -418,6 +422,62 @@
     if (rp.paid_open.length) { L.push("", "### ตอนที่ติดเหรียญช่วงแรก (ไม่ให้คนจ่ายแล้วเสียใจ)");
       for (const x of rp.paid_open) L.push(`- **ตอน ${x.chapter}:** ให้รางวัล: ${x.payoff} · เปิดปมต่อ: ${x.next_question} · ห้าม: ${x.avoid}`); }
     return L;
+  }
+
+
+  // ---------- ชุดคำสั่งสำหรับ AI ตัวอื่น ----------
+  function packPrompts(nv, p, target, paywall) {
+    const ph = { placeholder: true };
+    const out = [
+      { title: "ขั้นที่ 1: อภิธานศัพท์ทั้งเรื่อง", text: promptG(nv, p, target, paywall) },
+      { title: "ขั้นที่ 2: น้ำเสียง DNA และคลังฮุก (ต้องแทนที่ «…» ด้วยผลขั้นที่ 1)", text: promptA(nv, p, target, paywall, ph) },
+      { title: "ขั้นที่ 3: แผนที่ช่วงแผ่วและใบสั่งแก้ (ต้องแทนที่ «…» ด้วยผลขั้นที่ 2)", text: promptB(nv, p, target, paywall, ph) },
+    ];
+    if (rampRange(p, paywall)) out.push({ title: "ขั้นที่ 4: ไต่ระดับก่อนติดเหรียญ (ต้องแทนที่ «…» ด้วยผลขั้นที่ 2)", text: promptC(nv, p, target, paywall, ph, {}) });
+    return out;
+  }
+
+  function packMarkdown(nv, p, target, paywall) {
+    const ps = packPrompts(nv, p, target, paywall);
+    const L = [`# ชุดคำสั่งสำหรับ AI ตัวอื่น: ${nv.title}`, "",
+      "## วิธีใช้", "",
+      "1. เปิดแชทใหม่ใน AI ที่จะใช้ (ควรเป็นรุ่นที่อ่านบริบทยาวได้) วางทีละขั้นตามลำดับ **ขั้นละหนึ่งแชทข้อความ** รอให้ตอบ JSON จนจบก่อนไปขั้นถัดไป",
+      "2. ขั้นที่ 2 ขึ้นไปมีข้อความในวงเล็บ «…» ให้แทนที่ด้วยผลลัพธ์ JSON ของขั้นก่อนหน้า (คัดลอกมาทั้งก้อนหรือเฉพาะส่วนที่ระบุ)",
+      "3. ถ้า AI ตอบมี ```json ครอบหรือพูดนำหน้า ไม่เป็นไร ตอนนำเข้ากลับเว็บระบบจะดึงเฉพาะ JSON ให้",
+      "4. เสร็จแล้วเอาผลของทุกขั้น (วางต่อกันได้เลย) ไปวางในช่อง “นำเข้าผลจาก AI อื่น” ที่หน้าเว็บ จะได้รายงานแบบเดียวกับที่ Claude ทำ และดาวน์โหลด .md ได้",
+      "", "ข้อควรระวัง: ชุดนี้ผูกกับไฟล์นิยายและตอนติดเหรียญที่ตั้งไว้ตอนสร้าง ถ้าเปลี่ยนไฟล์หรือตอนติดเหรียญต้องสร้างชุดใหม่", ""];
+    ps.forEach((x, i) => L.push("", `# ═══ ${x.title} ═══`, "", "(เริ่มคัดลอกตั้งแต่บรรทัดถัดไป)", "", x.text, "", `(จบ prompt ขั้นที่ ${i + 1})`));
+    return L.join("\n");
+  }
+
+  // ดึง JSON object ทุกก้อนออกจากข้อความที่ปนกัน (ข้ามส่วนที่ไม่ใช่ JSON, เคารพวงเล็บในสตริง)
+  function extractJsons(text) {
+    const out = []; let i = 0;
+    while (i < text.length) {
+      const a = text.indexOf("{", i); if (a < 0) break;
+      let depth = 0, inStr = false, esc = false, end = -1;
+      for (let k = a; k < text.length; k++) {
+        const c = text[k];
+        if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+        if (c === '"') inStr = true; else if (c === "{") depth++; else if (c === "}" && --depth === 0) { end = k; break; }
+      }
+      if (end < 0) break;
+      try { const o = JSON.parse(text.slice(a, end + 1)); if (o && typeof o === "object" && !Array.isArray(o)) { out.push(o); i = end + 1; continue; } } catch (e) {}
+      i = a + 1;
+    }
+    return out;
+  }
+
+  // รวมผลที่วางมา → {data, missing:[ชื่อขั้นที่ไม่พบ]}
+  function mergeImported(text) {
+    const objs = extractJsons(text), has = (o, k) => Array.isArray(o[k]) && o[k].length;
+    const pick = k => objs.find(o => has(o, k));
+    const g = pick("glossary"), a = pick("dna"), b = pick("zones"), c = pick("ramp");
+    const miss = [];
+    if (!g) miss.push("ขั้นที่ 1 (glossary)"); if (!a) miss.push("ขั้นที่ 2 (dna/hooks)"); if (!b) miss.push("ขั้นที่ 3 (zones)");
+    if (!g && !a && !b && !c) return { data: null, missing: miss };
+    const ao = a ? normA(a) : normA({}), go = g ? normG(g) : { glossary: [], glossary_notes: "" };
+    return { data: Object.assign({}, ao, go, normB(b || {}), c ? normC(c) : {}), missing: miss };
   }
 
   // ---------- markdown ----------
@@ -474,7 +534,7 @@
     return L.join("\n");
   }
 
-  const api = { decode, parse, profile, endingType, stripTail, promptG, promptA, promptB, promptC, rampRange, normG, normA, normB, normC, toMarkdown, FIXED_RULES };
+  const api = { decode, parse, profile, endingType, stripTail, promptG, promptA, promptB, promptC, rampRange, packPrompts, packMarkdown, extractJsons, mergeImported, normG, normA, normB, normC, toMarkdown, FIXED_RULES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;
 })(typeof self !== "undefined" ? self : this);

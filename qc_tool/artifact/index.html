@@ -60,6 +60,8 @@ button:disabled{opacity:.45;cursor:default}
 #steps li.on{color:var(--ink);font-weight:600}#steps li.on::before{border-color:var(--tom);background:var(--tom)}
 #steps li.ok{color:var(--ink)}#steps li.ok::before{border-color:var(--leaf);background:var(--leaf)}
 #msg{margin:14px 0 0;min-height:1.6em}
+#impt{width:100%;font:13px/1.5 ui-monospace,monospace;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);resize:vertical;box-sizing:border-box}
+#imp summary{cursor:pointer;margin-top:14px;font-weight:600}
 #hist{border-bottom:1px solid var(--line);padding-bottom:18px}
 #hist[hidden]{display:none}
 #hlist{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:8px}
@@ -122,6 +124,13 @@ th{background:var(--panel);font-weight:600;white-space:nowrap}
     <p class="hint">ละเอียดสุดใช้โมเดลที่เก่งที่สุดและกินโควตามากกว่า ใช้เวลานานกว่า</p>
     <button class="go" id="run" disabled>สร้างชุดคำสั่ง</button>
     <div class="row"><button id="stop" hidden>หยุด</button></div>
+    <div class="row"><button id="pack" disabled>ดาวน์โหลดชุดคำสั่งไปใช้กับ AI อื่น</button></div>
+    <p class="hint">ไม่อยากรอหน้านี้ทำงาน: ดาวน์โหลดชุดคำสั่งที่ใส่ข้อมูลของเรื่องนี้แล้ว (ใช้ได้ทันที ไม่เรียก Claude) ไปวางใน AI ตัวอื่น แล้วเอาผลกลับมาวางในช่องด้านล่างเพื่อทำรายงาน</p>
+    <details id="imp"><summary>นำเข้าผลจาก AI อื่น</summary>
+      <label for="impt">วางผลลัพธ์ JSON ของทุกขั้นต่อกันได้เลย (ลำดับไหนก็ได้ มีคำพูดปนก็ได้)</label>
+      <textarea id="impt" rows="7" spellcheck="false" placeholder='{"glossary":[…]} {"dna":[…]} {"zones":[…]} …'></textarea>
+      <div class="row"><button id="impgo" disabled>สร้างรายงานจากผลที่วาง</button></div>
+    </details>
     <ol id="steps">
       <li id="s1">อ่านไฟล์และวัดสถิติทุกตอน</li>
       <li id="s2">Claude ทำอภิธานศัพท์ทั้งเรื่อง ตั้งแต่ตอนแรกจนจบ</li>
@@ -213,7 +222,7 @@ async function loadFile(f) {
   $("book").textContent = nv.title;
   $("bookmeta").textContent = `${nv.author || "ไม่ทราบผู้เขียน"} · ${prof.chapters} ตอน · ช่วงต้นที่ใช้เป็นมาตรฐาน: ตอน 1–${prof.earlyN}`;
   drawChart(prof);
-  $("run").disabled = !sample;
+  $("run").disabled = !sample; $("pack").disabled = false; $("impgo").disabled = false;
   say(sample ? `อ่านครบ ${prof.chapters} ตอน กด "สร้างชุดคำสั่ง" เพื่อให้ Claude วิเคราะห์` : `อ่านครบ ${prof.chapters} ตอน แต่หน้านี้ยังเรียก Claude ไม่ได้ (ต้องเปิดใน claude.ai)`);
 }
 
@@ -321,6 +330,34 @@ function render(d, target) {
   $("out").innerHTML = h.join("");
   $("dlmsg").textContent = "";
 }
+
+const optsNow = () => ({ target: $("target").value, paywall: parseInt($("paywall").value, 10) || null });
+$("pack").onclick = async () => {
+  if (!nv) return;
+  const { target, paywall } = optsNow(), text = Core.packMarkdown(nv, prof, target, paywall);
+  const name = `ชุดคำสั่งสำหรับ AI อื่น_${(nv.title || "นิยาย").replace(/[\\/:*?"<>|]/g, "").slice(0, 50)}.md`;
+  try {
+    if (!downloads) throw 0;
+    await downloads.save({ filename: name, data: text });
+    say(`บันทึกชุดคำสั่งแล้ว (${paywall && Core.rampRange(prof, paywall) ? 4 : 3} ขั้น) ทำตามวิธีใช้ในหัวไฟล์`);
+  } catch (e) {
+    if (e?.code === "declined") { say("ยกเลิกการบันทึก"); return; }
+    try { await navigator.clipboard.writeText(text); say("คัดลอกชุดคำสั่งทั้งหมดแล้ว วางลงไฟล์ .md ได้เลย"); }
+    catch (e2) { say("ดาวน์โหลด/คัดลอกไม่ได้ในมุมมองนี้", true); }
+  }
+};
+$("impgo").onclick = () => {
+  if (!nv) return;
+  const { target, paywall } = optsNow(), m = Core.mergeImported($("impt").value);
+  if (!m.data) { say("ไม่พบ JSON ที่ใช้ได้ในข้อความที่วาง (ต้องมี glossary, dna, zones หรือ ramp อย่างน้อยหนึ่งก้อน)", true); return; }
+  data = m.data; md = Core.toMarkdown(nv, prof, data, target); curJob = null;
+  render(data, target);
+  $("result").hidden = false; $("again").hidden = true; $("dl").hidden = !downloads;
+  $("dlmsg").textContent = m.missing.length ? `ผลที่วางยังไม่ครบ ขาด: ${m.missing.join(", ")} ส่วนนั้นจะว่างในรายงาน` : "";
+  say(m.missing.length ? "สร้างรายงานจากผลที่วางแล้ว (บางขั้นยังไม่มี)" : "สร้างรายงานจากผลที่วางแล้ว");
+  saveJob(target, paywall);
+  $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+};
 
 const fname = () => `ชุดคำสั่ง_${(nv?.title || "นิยาย").replace(/[\\/:*?"<>|]/g, "").slice(0, 60)}.md`;
 $("dl").onclick = async () => {
